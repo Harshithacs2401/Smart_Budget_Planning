@@ -11,6 +11,7 @@
 *  Model saving with Joblib
 *  Financial prediction
 *  Priority-based budget planning
+*  Interactive Streamlit web app
 
 ## ML Workflow
 
@@ -66,8 +67,10 @@ BudgetPlanner/
 │   ├── data_preprocessing.py
 │   ├── eda.py
 │   ├── model_training.py
-│   └── prediction.py
+│   ├── prediction.py
+│   └── budget_logic.py
 │
+├── app.py                  # Streamlit web app
 ├── budget_planner.py
 ├── BudgetPlanner.ipynb
 ├── requirements.txt
@@ -78,6 +81,7 @@ BudgetPlanner/
 
 * Python
 * Pandas
+* Streamlit
 * NumPy
 * Scikit-learn
 * Matplotlib
@@ -116,6 +120,22 @@ Run prediction:
 ```bash
 python src/prediction.py
 ```
+
+## Web App
+
+Launch the interactive app:
+
+```bash
+streamlit run app.py
+```
+
+It opens at http://localhost:8501 and has three tabs:
+
+* **Budget Planner**: enter a monthly budget, a savings goal, and your needs and wants with priorities (1–10). Needs are funded first, then wants, highest priority first. Whatever is left over goes to savings. You can download the plan as a text file.
+* **Savings Predictor**: a form built from the trained model's features that predicts savings. It needs `models/budget_model.joblib` (run preprocessing and training first). Without it, the tab shows a simple income × savings-% estimate.
+* **Insights**: the model comparison and EDA figures from `reports/`.
+
+To share it publicly, push the repo to GitHub and deploy `app.py` on [Streamlit Community Cloud](https://streamlit.io/cloud).
 
 ## Model Evaluation
 
