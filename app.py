@@ -33,12 +33,62 @@ DEFAULT_CATEGORIES = {
 }
 
 # Colours for the three kinds of money in a plan.
-KIND_COLORS = {"Need": "#2563EB", "Want": "#F59E0B", "Savings": "#0F766E"}
+KIND_COLORS = {"Need": "#3B82F6", "Want": "#F59E0B", "Savings": "#14B8A6"}
 
 st.set_page_config(
     page_title="BudgetPlanner",
     page_icon="💰",
     layout="wide",
+)
+
+
+# ============================================================
+# THEME
+# ============================================================
+# .streamlit/config.toml defines a dark and a light theme, and the
+# ⋮ menu switches between them. Streamlit starts on "System" by
+# default, so on a visitor's first visit this sets their choice to
+# "Dark" (a choice they make later is kept). It also tags <html>
+# with data-bp-theme="dark"/"light" from the real background colour,
+# so the custom CSS below follows the theme switch straight away.
+
+st.html(
+    """
+    <script>
+    (function () {
+      const w = window;
+      if (w.__bpThemeInit) return;
+      w.__bpThemeInit = true;
+
+      // Streamlit saves "System" here on load, so our own flag marks
+      // whether this browser has had its default set yet.
+      const key = "stActiveTheme-" + w.location.pathname + "-v2";
+      const flag = "bpDarkDefaultSet";
+      if (!w.localStorage.getItem(flag)) {
+        w.localStorage.setItem(flag, "1");
+        if (JSON.parse(w.localStorage.getItem(key) || '"System"') !== "Dark") {
+          w.localStorage.setItem(key, JSON.stringify("Dark"));
+          w.location.reload();
+          return;
+        }
+      }
+
+      function tag() {
+        const app = w.document.querySelector('[data-testid="stApp"]');
+        if (!app) return;
+        const m = getComputedStyle(app).backgroundColor.match(/\\d+/g);
+        if (!m) return;
+        const lum = (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) / 255;
+        const mode = lum < 0.5 ? "dark" : "light";
+        if (w.document.documentElement.dataset.bpTheme !== mode)
+          w.document.documentElement.dataset.bpTheme = mode;
+      }
+      tag();
+      setInterval(tag, 400);
+    })();
+    </script>
+    """,
+    unsafe_allow_javascript=True,
 )
 
 
@@ -49,31 +99,56 @@ st.set_page_config(
 st.markdown(
     """
     <style>
+    :root, html[data-bp-theme="dark"] {
+        --bp-card: #111827;  --bp-border: #1F2937;
+        --bp-muted: #94A3B8; --bp-shadow: 0 4px 18px rgba(0,0,0,.35);
+        --bp-chip-ok-bg: rgba(34,197,94,.16);  --bp-chip-ok: #86EFAC;
+        --bp-chip-no-bg: rgba(239,68,68,.16);  --bp-chip-no: #FCA5A5;
+        --bp-result-bg: linear-gradient(120deg, rgba(20,184,166,.18), rgba(59,130,246,.18));
+        --bp-result-border: rgba(45,212,191,.35);
+        --bp-result-label: #5EEAD4; --bp-result-value: #F0FDFA;
+        --bp-hero: linear-gradient(120deg, #0F766E 0%, #0E7490 55%, #1E40AF 100%);
+        --bp-hero-shadow: 0 10px 30px rgba(20,184,166,.18);
+        --bp-chart-text: #E5E7EB;
+    }
+    html[data-bp-theme="light"] {
+        --bp-card: #FFFFFF;  --bp-border: #E5E7EB;
+        --bp-muted: #6B7280; --bp-shadow: 0 2px 10px rgba(17,24,39,.05);
+        --bp-chip-ok-bg: #DCFCE7; --bp-chip-ok: #166534;
+        --bp-chip-no-bg: #FEE2E2; --bp-chip-no: #991B1B;
+        --bp-result-bg: linear-gradient(120deg, #ECFDF5, #EFF6FF);
+        --bp-result-border: #A7F3D0;
+        --bp-result-label: #047857; --bp-result-value: #064E3B;
+        --bp-hero: linear-gradient(120deg, #0F766E 0%, #0E7490 55%, #1D4ED8 100%);
+        --bp-hero-shadow: 0 10px 30px rgba(15,118,110,.25);
+        --bp-chart-text: #1F2937;
+    }
+
     .block-container { padding-top: 3.5rem; max-width: 1200px; }
 
     .hero {
-        background: linear-gradient(120deg, #0F766E 0%, #0E7490 55%, #1D4ED8 100%);
+        background: var(--bp-hero);
         color: #fff; border-radius: 18px; padding: 1.8rem 2.2rem;
-        margin-bottom: 1.4rem; box-shadow: 0 10px 30px rgba(15,118,110,.25);
+        margin-bottom: 1.4rem; box-shadow: var(--bp-hero-shadow);
     }
     .hero h1 { color: #fff; margin: 0; font-size: 2.2rem; font-weight: 800; }
     .hero p  { color: rgba(255,255,255,.88); margin: .35rem 0 0; font-size: 1.05rem; }
 
     div[data-testid="stMetric"] {
-        background: #fff; border: 1px solid #E5E7EB; border-radius: 14px;
-        padding: 1rem 1.2rem; box-shadow: 0 2px 8px rgba(17,24,39,.05);
+        background: var(--bp-card); border: 1px solid var(--bp-border);
+        border-radius: 14px; padding: 1rem 1.2rem; box-shadow: var(--bp-shadow);
         min-height: 135px;
     }
     div[data-testid="stMetricLabel"] p {
         font-size: .8rem; text-transform: uppercase; letter-spacing: .05em;
-        color: #6B7280;
+        color: var(--bp-muted);
     }
     div[data-testid="stMetricValue"] { font-weight: 700; }
 
     .stTabs [role="tablist"] {
-        gap: .4rem; background: #fff; padding: .35rem; border-radius: 12px;
-        border: 1px solid #E5E7EB; width: fit-content; margin-bottom: .6rem;
-        box-shadow: 0 2px 8px rgba(17,24,39,.05);
+        gap: .4rem; background: var(--bp-card); padding: .35rem;
+        border-radius: 12px; border: 1px solid var(--bp-border);
+        width: fit-content; margin-bottom: .6rem; box-shadow: var(--bp-shadow);
     }
     .stTabs [data-testid="stTab"] {
         border-radius: 9px; padding: .45rem 1.1rem; height: auto;
@@ -81,31 +156,38 @@ st.markdown(
     .stTabs [data-testid="stTab"][aria-selected="true"] { background: #0F766E; }
     .stTabs [data-testid="stTab"][aria-selected="true"] p { color: #fff; }
 
-    /* White cards: bordered containers that hold a .card-marker */
+    /* Cards: bordered containers that hold a .card-marker */
     div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] .card-marker) {
-        background: #fff; border-radius: 16px; border-color: #E5E7EB;
-        box-shadow: 0 2px 10px rgba(17,24,39,.05); padding: 1.1rem 1.3rem;
+        background: var(--bp-card); border-radius: 16px;
+        border-color: var(--bp-border); box-shadow: var(--bp-shadow);
+        padding: 1.1rem 1.3rem;
     }
     div[data-testid="stElementContainer"]:has(.card-marker) { display: none; }
 
     .section-title { font-size: 1.05rem; font-weight: 700; margin: 0 0 .2rem; }
-    .section-sub   { color: #6B7280; font-size: .9rem; margin: 0 0 .8rem; }
+    .section-sub   { color: var(--bp-muted); font-size: .9rem; margin: 0 0 .8rem; }
 
     .chip {
         display: inline-block; padding: .25rem .7rem; margin: .2rem .25rem .2rem 0;
         border-radius: 999px; font-size: .85rem; font-weight: 600;
     }
-    .chip-ok  { background: #DCFCE7; color: #166534; }
-    .chip-no  { background: #FEE2E2; color: #991B1B; }
+    .chip-ok { background: var(--bp-chip-ok-bg); color: var(--bp-chip-ok); }
+    .chip-no { background: var(--bp-chip-no-bg); color: var(--bp-chip-no); }
 
     .big-result {
-        background: linear-gradient(120deg, #ECFDF5, #EFF6FF);
-        border: 1px solid #A7F3D0; border-radius: 16px; padding: 1.4rem 1.6rem;
-        text-align: center;
+        background: var(--bp-result-bg); border: 1px solid var(--bp-result-border);
+        border-radius: 16px; padding: 1.4rem 1.6rem; text-align: center;
     }
-    .big-result .label { color: #047857; font-weight: 600; text-transform: uppercase;
-                         letter-spacing: .06em; font-size: .8rem; }
-    .big-result .value { font-size: 2.6rem; font-weight: 800; color: #064E3B; }
+    .big-result .label { color: var(--bp-result-label); font-weight: 600;
+                         text-transform: uppercase; letter-spacing: .06em;
+                         font-size: .8rem; }
+    .big-result .value { font-size: 2.6rem; font-weight: 800;
+                         color: var(--bp-result-value); }
+
+    div[data-testid="stImage"] img { border-radius: 12px; }
+
+    /* Chart labels follow the theme switch without a rerun */
+    .vega-embed text { fill: var(--bp-chart-text) !important; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -124,7 +206,7 @@ def section(title, subtitle=""):
 
 
 def card():
-    """A white bordered container."""
+    """A bordered card container."""
     box = st.container(border=True)
     box.markdown('<span class="card-marker"></span>', unsafe_allow_html=True)
     return box
@@ -322,7 +404,7 @@ def budget_planner_tab():
             )
         )
         center = alt.Chart(pd.DataFrame({"t": [money(plan.budget)]})).mark_text(
-            fontSize=20, fontWeight="bold", color="#1F2937"
+            fontSize=20, fontWeight="bold"
         ).encode(text="t:N")
         donut = (
             (arcs + center)
