@@ -13,6 +13,7 @@ Tabs:
 import sys
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -31,6 +32,9 @@ DEFAULT_CATEGORIES = {
     "city_tier": ["Tier_1", "Tier_2", "Tier_3"],
 }
 
+# Colours for the three kinds of money in a plan.
+KIND_COLORS = {"Need": "#2563EB", "Want": "#F59E0B", "Savings": "#0F766E"}
+
 st.set_page_config(
     page_title="BudgetPlanner",
     page_icon="💰",
@@ -38,8 +42,92 @@ st.set_page_config(
 )
 
 
+# ============================================================
+# STYLE
+# ============================================================
+
+st.markdown(
+    """
+    <style>
+    .block-container { padding-top: 3.5rem; max-width: 1200px; }
+
+    .hero {
+        background: linear-gradient(120deg, #0F766E 0%, #0E7490 55%, #1D4ED8 100%);
+        color: #fff; border-radius: 18px; padding: 1.8rem 2.2rem;
+        margin-bottom: 1.4rem; box-shadow: 0 10px 30px rgba(15,118,110,.25);
+    }
+    .hero h1 { color: #fff; margin: 0; font-size: 2.2rem; font-weight: 800; }
+    .hero p  { color: rgba(255,255,255,.88); margin: .35rem 0 0; font-size: 1.05rem; }
+
+    div[data-testid="stMetric"] {
+        background: #fff; border: 1px solid #E5E7EB; border-radius: 14px;
+        padding: 1rem 1.2rem; box-shadow: 0 2px 8px rgba(17,24,39,.05);
+        min-height: 135px;
+    }
+    div[data-testid="stMetricLabel"] p {
+        font-size: .8rem; text-transform: uppercase; letter-spacing: .05em;
+        color: #6B7280;
+    }
+    div[data-testid="stMetricValue"] { font-weight: 700; }
+
+    .stTabs [role="tablist"] {
+        gap: .4rem; background: #fff; padding: .35rem; border-radius: 12px;
+        border: 1px solid #E5E7EB; width: fit-content; margin-bottom: .6rem;
+        box-shadow: 0 2px 8px rgba(17,24,39,.05);
+    }
+    .stTabs [data-testid="stTab"] {
+        border-radius: 9px; padding: .45rem 1.1rem; height: auto;
+    }
+    .stTabs [data-testid="stTab"][aria-selected="true"] { background: #0F766E; }
+    .stTabs [data-testid="stTab"][aria-selected="true"] p { color: #fff; }
+
+    /* White cards: bordered containers that hold a .card-marker */
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] .card-marker) {
+        background: #fff; border-radius: 16px; border-color: #E5E7EB;
+        box-shadow: 0 2px 10px rgba(17,24,39,.05); padding: 1.1rem 1.3rem;
+    }
+    div[data-testid="stElementContainer"]:has(.card-marker) { display: none; }
+
+    .section-title { font-size: 1.05rem; font-weight: 700; margin: 0 0 .2rem; }
+    .section-sub   { color: #6B7280; font-size: .9rem; margin: 0 0 .8rem; }
+
+    .chip {
+        display: inline-block; padding: .25rem .7rem; margin: .2rem .25rem .2rem 0;
+        border-radius: 999px; font-size: .85rem; font-weight: 600;
+    }
+    .chip-ok  { background: #DCFCE7; color: #166534; }
+    .chip-no  { background: #FEE2E2; color: #991B1B; }
+
+    .big-result {
+        background: linear-gradient(120deg, #ECFDF5, #EFF6FF);
+        border: 1px solid #A7F3D0; border-radius: 16px; padding: 1.4rem 1.6rem;
+        text-align: center;
+    }
+    .big-result .label { color: #047857; font-weight: 600; text-transform: uppercase;
+                         letter-spacing: .06em; font-size: .8rem; }
+    .big-result .value { font-size: 2.6rem; font-weight: 800; color: #064E3B; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
 def money(value):
     return f"₹{value:,.0f}"
+
+
+def section(title, subtitle=""):
+    st.markdown(f'<p class="section-title">{title}</p>', unsafe_allow_html=True)
+    if subtitle:
+        st.markdown(f'<p class="section-sub">{subtitle}</p>',
+                    unsafe_allow_html=True)
+
+
+def card():
+    """A white bordered container."""
+    box = st.container(border=True)
+    box.markdown('<span class="card-marker"></span>', unsafe_allow_html=True)
+    return box
 
 
 # ============================================================
@@ -60,7 +148,7 @@ def load_model():
 
 
 def model_inputs(model):
-    """Return (numeric_features, {categorical_feature: choices})."""
+    """Return (features, numeric_features, {categorical_feature: choices})."""
     preprocessor = model["pipeline"].named_steps["preprocessor"]
     features = list(preprocessor.feature_names_in_)
 
@@ -92,59 +180,56 @@ def model_inputs(model):
 # ============================================================
 
 def budget_planner_tab():
-    st.subheader("Monthly Budget Planner")
-    st.caption(
-        "List your needs and wants with a priority from 1 to 10 "
-        "(10 = most important). Needs are funded first, then wants, "
-        "highest priority first. Whatever is left goes to savings."
-    )
-
-    col1, col2 = st.columns(2)
-    budget = col1.number_input(
-        "Monthly budget (₹)", min_value=0.0, value=50000.0, step=1000.0
-    )
-    savings_goal = col2.number_input(
-        "Amount you want to save (₹)", min_value=0.0, value=10000.0,
-        step=500.0,
-    )
-
     column_config = {
         "name": st.column_config.TextColumn("Item", required=True),
         "priority": st.column_config.NumberColumn(
-            "Priority", min_value=1, max_value=10, step=1, required=True
+            "Priority", min_value=1, max_value=10, step=1, required=True,
+            help="10 = most important",
         ),
         "cost": st.column_config.NumberColumn(
-            "Cost (₹)", min_value=0, step=100, required=True
+            "Cost (₹)", min_value=0, step=100, required=True, format="₹%d"
         ),
     }
 
-    left, right = st.columns(2)
-    with left:
-        st.markdown("**Needs**")
-        needs_df = st.data_editor(
-            pd.DataFrame({
-                "name": ["Rent", "Groceries", "Utilities", "Transport"],
-                "priority": [10, 9, 8, 7],
-                "cost": [15000, 8000, 3000, 2500],
-            }),
-            column_config=column_config,
-            num_rows="dynamic",
-            width="stretch",
-            key="needs",
+    with card():
+        section("1 · Your month",
+                "How much you have, and how much you'd like to keep.")
+        col1, col2 = st.columns(2)
+        budget = col1.number_input(
+            "Monthly budget (₹)", min_value=0.0, value=50000.0, step=1000.0
         )
-    with right:
-        st.markdown("**Wants**")
-        wants_df = st.data_editor(
-            pd.DataFrame({
-                "name": ["Eating out", "Streaming subscriptions", "New shoes"],
-                "priority": [6, 4, 3],
-                "cost": [3000, 800, 6000],
-            }),
-            column_config=column_config,
-            num_rows="dynamic",
-            width="stretch",
-            key="wants",
+        savings_goal = col2.number_input(
+            "Savings goal (₹)", min_value=0.0, value=10000.0, step=500.0,
         )
+
+    with card():
+        section("2 · Needs and wants",
+                "Add, edit or delete rows. Needs are funded first, then "
+                "wants, highest priority first.")
+        left, right = st.columns(2)
+        with left:
+            st.markdown("🏠 **Needs**")
+            needs_df = st.data_editor(
+                pd.DataFrame({
+                    "name": ["Rent", "Groceries", "Utilities", "Transport"],
+                    "priority": [10, 9, 8, 7],
+                    "cost": [15000, 8000, 3000, 2500],
+                }),
+                column_config=column_config, num_rows="dynamic",
+                width="stretch", hide_index=True, key="needs",
+            )
+        with right:
+            st.markdown("🎉 **Wants**")
+            wants_df = st.data_editor(
+                pd.DataFrame({
+                    "name": ["Eating out", "Streaming subscriptions",
+                             "New shoes"],
+                    "priority": [6, 4, 3],
+                    "cost": [3000, 800, 6000],
+                }),
+                column_config=column_config, num_rows="dynamic",
+                width="stretch", hide_index=True, key="wants",
+            )
 
     def to_items(df, kind):
         df = df.dropna(subset=["name", "priority", "cost"])
@@ -159,95 +244,147 @@ def budget_planner_tab():
             to_items(needs_df, "Need"), to_items(wants_df, "Want"),
         )
     except ValueError as error:
-        st.error(str(error))
+        st.error(str(error), icon="⚠️")
         return
 
-    st.divider()
+    st.markdown("<div style='height:.4rem'></div>", unsafe_allow_html=True)
+    section("3 · Your plan")
+
+    total_items = len(plan.funded) + len(plan.unfunded)
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Budget", money(plan.budget))
     m2.metric("Spending", money(plan.spent))
     m3.metric("Total savings", money(plan.total_savings),
-              delta=f"{money(plan.leftover)} over goal")
-    m4.metric("Items funded",
-              f"{len(plan.funded)} / {len(plan.funded) + len(plan.unfunded)}")
+              delta=f"+{money(plan.leftover)} over goal"
+              if plan.leftover > 0 else None)
+    m4.metric("Items funded", f"{len(plan.funded)} / {total_items}")
 
-    left, right = st.columns([3, 2])
-    with left:
-        st.markdown("**Your plan**")
+    used = plan.spent / plan.budget if plan.budget else 0
+    st.progress(min(used, 1.0),
+                text=f"{used:.0%} of your budget is spent, "
+                     f"{1 - used:.0%} is saved")
+
+    left, right = st.columns([3, 2], gap="medium")
+
+    with left, card():
+        section("Step by step",
+                "What gets paid, in order, and what's left after each.")
         rows = [
             {"Item": i.name, "Type": i.kind, "Priority": i.priority,
-             "Cost": i.cost, "Left after": remaining, "Status": "✅ Funded"}
+             "Cost": i.cost, "Left after": remaining}
             for i, remaining in plan.steps
-        ] + [
-            {"Item": i.name, "Type": i.kind, "Priority": i.priority,
-             "Cost": i.cost, "Left after": None,
-             "Status": "❌ Over budget"}
-            for i in plan.unfunded
         ]
-        st.dataframe(
-            pd.DataFrame(rows),
-            hide_index=True,
-            width="stretch",
-            column_config={
-                "Cost": st.column_config.NumberColumn(format="₹%d"),
-                "Left after": st.column_config.NumberColumn(format="₹%d"),
-            },
+        if rows:
+            st.dataframe(
+                pd.DataFrame(rows), hide_index=True, width="stretch",
+                column_config={
+                    "Cost": st.column_config.NumberColumn(format="₹%d"),
+                    "Left after": st.column_config.ProgressColumn(
+                        format="₹%d", min_value=0,
+                        max_value=max(plan.budget - plan.savings_goal, 1),
+                    ),
+                },
+            )
+        chips = "".join(
+            f'<span class="chip chip-ok">✓ {i.name}</span>'
+            for i in plan.funded
+        ) + "".join(
+            f'<span class="chip chip-no">✗ {i.name} · {money(i.cost)}</span>'
+            for i in plan.unfunded
         )
-    with right:
-        st.markdown("**Where the money goes**")
-        breakdown = pd.DataFrame(
-            {"Amount": [i.cost for i in plan.funded] + [plan.total_savings]},
-            index=[i.name for i in plan.funded] + ["Savings"],
-        )
-        st.bar_chart(breakdown, horizontal=True)
+        st.markdown(chips, unsafe_allow_html=True)
+        if plan.unfunded:
+            st.caption("Red items don't fit in what's left of your budget.")
 
-    if plan.funded:
-        shopping_list = "\n".join(f"- {i.name}: {money(i.cost)}"
-                                  for i in plan.funded)
-        st.download_button(
-            "Download this month's list",
-            data=f"Buy these items this month:\n{shopping_list}\n\n"
-                 f"Total spending: {money(plan.spent)}\n"
-                 f"Total savings: {money(plan.total_savings)}\n",
-            file_name="budget_plan.txt",
+    with right, card():
+        section("Where the money goes")
+        breakdown = pd.DataFrame(
+            [{"Item": i.name, "Type": i.kind, "Amount": i.cost}
+             for i in plan.funded]
+            + [{"Item": "Savings", "Type": "Savings",
+                "Amount": plan.total_savings}]
         )
+        totals = breakdown.groupby("Type", as_index=False)["Amount"].sum()
+        base = alt.Chart(totals)
+        arcs = (
+            base
+            .mark_arc(innerRadius=72, outerRadius=115, cornerRadius=6,
+                      padAngle=0.02)
+            .encode(
+                theta="Amount:Q",
+                color=alt.Color(
+                    "Type:N",
+                    scale=alt.Scale(domain=list(KIND_COLORS),
+                                    range=list(KIND_COLORS.values())),
+                    legend=alt.Legend(orient="bottom", title=None),
+                ),
+                tooltip=["Type", alt.Tooltip("Amount:Q", format=",.0f")],
+            )
+        )
+        center = alt.Chart(pd.DataFrame({"t": [money(plan.budget)]})).mark_text(
+            fontSize=20, fontWeight="bold", color="#1F2937"
+        ).encode(text="t:N")
+        donut = (
+            (arcs + center)
+            .properties(height=290, background="transparent")
+            .configure_view(stroke=None)
+        )
+        st.altair_chart(donut, width="stretch", theme=None)
+
+        if plan.funded:
+            shopping_list = "\n".join(f"- {i.name}: {money(i.cost)}"
+                                      for i in plan.funded)
+            st.download_button(
+                "⬇  Download this month's plan",
+                data=f"Buy these items this month:\n{shopping_list}\n\n"
+                     f"Total spending: {money(plan.spent)}\n"
+                     f"Total savings: {money(plan.total_savings)}\n",
+                file_name="budget_plan.txt",
+                width="stretch",
+            )
 
 
 # ============================================================
 # TAB 2: SAVINGS PREDICTOR
 # ============================================================
 
+def result_box(label, value):
+    st.markdown(
+        f'<div class="big-result"><div class="label">{label}</div>'
+        f'<div class="value">{value}</div></div>',
+        unsafe_allow_html=True,
+    )
+
+
 def predictor_tab():
-    st.subheader("Savings Predictor")
     model = load_model()
 
     if model is None:
-        st.warning(
-            "No trained model found at `models/budget_model.joblib`. "
-            "Download the Kaggle dataset into `data/raw/`, then run:\n\n"
-            "```\npython src/data_preprocessing.py\n"
-            "python src/model_training.py\n```\n\n"
-            "and reload this page. Until then, here is a simple estimate."
+        st.info(
+            "**No trained model yet.** Download the Kaggle dataset into "
+            "`data/raw/`, run `python src/data_preprocessing.py` and "
+            "`python src/model_training.py`, then reload. Until then, "
+            "here is a quick estimate.",
+            icon="🤖",
         )
-        c1, c2 = st.columns(2)
-        income = c1.number_input("Monthly income (₹)", min_value=0.0,
-                                 value=40000.0, step=1000.0)
-        pct = c2.slider("Desired savings %", 0.0, 50.0, 10.0, 0.5)
-        st.metric("Estimated desired savings", money(income * pct / 100))
+        with card():
+            section("Quick savings estimate")
+            c1, c2 = st.columns(2)
+            income = c1.number_input("Monthly income (₹)", min_value=0.0,
+                                     value=40000.0, step=1000.0)
+            pct = c2.slider("Desired savings %", 0.0, 50.0, 10.0, 0.5)
+        result_box("Estimated monthly savings", money(income * pct / 100))
         return
 
     target = model.get("target_column", "savings")
     features, numeric, categorical = model_inputs(model)
 
-    st.caption(
-        f"Predicts **{target.replace('_', ' ')}** with the trained "
-        "model. Fill in your monthly figures."
-    )
-
     core = [f for f in numeric if not f.startswith("potential_savings")]
     advanced = [f for f in numeric if f.startswith("potential_savings")]
 
     with st.form("predict"):
+        section(f"Predict your {target.replace('_', ' ')}",
+                "Fill in your monthly figures, then press Predict.")
         values = {}
         cols = st.columns(3)
         for idx, feature in enumerate(list(categorical) + core):
@@ -272,13 +409,14 @@ def predictor_tab():
                     values[feature] = acols[idx % 3].number_input(
                         label, min_value=0.0, value=0.0, step=100.0)
 
-        submitted = st.form_submit_button("Predict", type="primary")
+        submitted = st.form_submit_button("Predict", type="primary",
+                                          width="stretch")
 
     if submitted:
         frame = pd.DataFrame([values])[features]
         prediction = float(model["pipeline"].predict(frame)[0])
-        st.metric(f"Predicted {target.replace('_', ' ').title()}",
-                  money(prediction))
+        result_box(f"Predicted {target.replace('_', ' ')}",
+                   money(prediction))
 
     results = model.get("model_results")
     if results is not None:
@@ -291,33 +429,37 @@ def predictor_tab():
 # ============================================================
 
 def insights_tab():
-    st.subheader("Dataset & Model Insights")
-    st.caption("From the EDA and training reports in `reports/`.")
-
     results_path = REPORTS_DIR / "model_results.csv"
     if results_path.exists():
         results = pd.read_csv(results_path)
-        st.markdown("**Model comparison**")
+        section("Model comparison",
+                "How each model did on the test set.")
         cols = st.columns(len(results))
         for col, row in zip(cols, results.itertuples(index=False)):
             col.metric(row.model, f"R² {row.R2:.3f}",
-                       f"MAE {row.MAE:,.0f}", delta_color="off")
-        st.dataframe(results, hide_index=True)
+                       f"MAE {row.MAE:,.0f} · RMSE {row.RMSE:,.0f}",
+                       delta_color="off", delta_arrow="off")
 
     figures = [
         ("Numerical distributions", "numerical_distributions.png"),
         ("Categorical distributions", "categorical_distributions.png"),
         ("Correlation heatmap", "correlation_heatmap.png"),
     ]
-    for title, filename in figures:
-        path = FIGURES_DIR / filename
-        if path.exists():
-            st.markdown(f"**{title}**")
-            st.image(str(path), width="stretch")
+    available = [(t, FIGURES_DIR / f) for t, f in figures
+                 if (FIGURES_DIR / f).exists()]
+    if available:
+        st.markdown("<div style='height:.6rem'></div>",
+                    unsafe_allow_html=True)
+        section("Exploring the data",
+                "20,000 records of Indian personal finance and spending.")
+        for tab, (_, path) in zip(st.tabs([t for t, _ in available]),
+                                  available):
+            with tab:
+                st.image(str(path), width="stretch")
 
     summary_path = REPORTS_DIR / "numerical_summary.csv"
     if summary_path.exists():
-        with st.expander("Numerical summary"):
+        with st.expander("Numerical summary table"):
             st.dataframe(pd.read_csv(summary_path, index_col=0))
 
 
@@ -325,12 +467,18 @@ def insights_tab():
 # LAYOUT
 # ============================================================
 
-st.title("💰 BudgetPlanner")
-st.caption("Plan your monthly budget, predict savings and explore "
-           "spending patterns.")
+st.markdown(
+    """
+    <div class="hero">
+      <h1>💰 BudgetPlanner</h1>
+      <p>Plan your month, predict your savings and see where your money goes.</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
-tab1, tab2, tab3 = st.tabs(["Budget Planner", "Savings Predictor",
-                            "Insights"])
+tab1, tab2, tab3 = st.tabs(["📋  Budget Planner", "🔮  Savings Predictor",
+                            "📊  Insights"])
 with tab1:
     budget_planner_tab()
 with tab2:
